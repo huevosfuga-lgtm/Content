@@ -18,11 +18,12 @@ export async function GET(request: Request) {
   )
 
   // Consulta mínima: no trae datos, solo toca la base
-  const { error } = await supabase.from('waitlist').select('id', { head: true }).limit(1)
+  const { error } = await supabase.from('waitlist').select('id').limit(1)
 
   if (error) {
     console.error('Keepalive Supabase error:', error)
-    return NextResponse.json({ ok: false }, { status: 500 })
+    // Devuelve solo el código y el mensaje del error (no trae datos de la tabla)
+    return NextResponse.json({ ok: false, code: error.code, message: error.message }, { status: 500 })
   }
   return NextResponse.json({ ok: true, at: new Date().toISOString() })
 }
