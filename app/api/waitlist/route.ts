@@ -78,7 +78,8 @@ export async function POST(request: Request) {
       if (dbError.code === '23505') {
         return NextResponse.json({ error: 'Email ya registrado' }, { status: 400 })
       }
-      return NextResponse.json({ error: 'Error al guardar' }, { status: 500 })
+      // El código ayuda a saber qué pasó (ej. 42501 = sin permiso) sin mostrar datos
+      return NextResponse.json({ error: 'Error al guardar', codigo: dbError.code ?? null }, { status: 500 })
     }
 
     // Format products for email

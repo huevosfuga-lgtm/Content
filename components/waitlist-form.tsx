@@ -73,6 +73,12 @@ export function WaitlistForm() {
   const [addressResults, setAddressResults] = useState<NominatimResult[]>([])
   const [showResults, setShowResults] = useState(false)
   const [addressValidated, setAddressValidated] = useState(false)
+  // Si la dirección no aparece en la lista, se acepta tal como la escribió
+  const [direccionManual, setDireccionManual] = useState(false)
+  const [busquedaFallo, setBusquedaFallo] = useState(false)
+  // Aviso visible dentro del formulario (además del mensaje emergente)
+  const [aviso, setAviso] = useState('')
+  const [registrado, setRegistrado] = useState(false)
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const paso1Ref = useRef<HTMLDivElement>(null)
@@ -150,11 +156,14 @@ export function WaitlistForm() {
             }
           }
         )
+        if (!response.ok) throw new Error(`Nominatim ${response.status}`)
         const data: NominatimResult[] = await response.json()
+        setBusquedaFallo(false)
         setAddressResults(data)
         setShowResults(data.length > 0)
       } catch (error) {
         console.error('Error searching address:', error)
+        setBusquedaFallo(true)
       } finally {
         setSearchingAddress(false)
       }
@@ -217,7 +226,13 @@ export function WaitlistForm() {
     }))
   }
 
+  const avisar = (mensaje: string) => {
+    setAviso(mensaje)
+    toast.error(mensaje)
+  }
+
   const irAlPaso2 = () => {
+    setAviso('')
     const inputs = paso1Ref.current?.querySelectorAll('input') ?? []
     for (const input of Array.from(inputs)) {
       if (!input.checkValidity()) {
@@ -226,9 +241,16 @@ export function WaitlistForm() {
       }
     }
     if (!addressValidated) {
-      toast.error('Escribi tu direccion y hace click en una opcion de la lista de sugerencias que aparece debajo')
-      document.getElementById('direccion')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      return
+      const escrita = addressQuery.trim()
+      if (escrita.length < 8) {
+        avisar('Escribí tu dirección completa (calle, número y barrio o localidad)')
+        document.getElementById('direccion')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        return
+      }
+      // No la eligió de la lista: se guarda tal como la escribió
+      setDireccionManual(true)
+      setShowResults(false)
+      setFormData(prev => ({ ...prev, direccion_completa: escrita, calle: escrita, lat: null, lon: null }))
     }
     setPaso(2)
     document.getElementById('waitlist')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -237,15 +259,16 @@ export function WaitlistForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!addressValidated) {
+    setAviso('')
+    if (!addressValidated && !direccionManual) {
       setPaso(1)
-      toast.error('Escribi tu direccion y hace click en una opcion de la lista de sugerencias que aparece debajo')
+      avisar('Escribí tu dirección completa (calle, número y barrio o localidad)')
       return
     }
 
     const totalProductos = formData.productos.reduce((sum, p) => sum + p.cantidad, 0)
     if (totalProductos === 0) {
-      toast.error('Agrega al menos un producto usando el boton +')
+      avisar('Agregá al menos un producto usando el botón +')
       return
     }
 
@@ -260,12 +283,14 @@ export function WaitlistForm() {
 
       if (!response.ok) {
         if (response.status === 400) {
-          toast.error('Este email ya esta registrado en la comunidad')
+          avisar('Este email ya está registrado en la comunidad')
         } else {
-          toast.error('Hubo un error al registrarte. Intenta de nuevo.')
+          const body = await response.json().catch(() => ({}))
+          avisar(`Hubo un error al registrarte. Intentá de nuevo en un rato.${body?.codigo ? ` (código ${body.codigo})` : ''}`)
         }
       } else {
-        toast.success('Te registramos con exito! Te avisaremos cuando estemos listos.')
+        toast.success('¡Te registramos con éxito! Te avisaremos cuando estemos listos.')
+        setRegistrado(true)
         setFormData({
           nombre: '',
           email: '',
@@ -289,14 +314,35 @@ export function WaitlistForm() {
         })
         setAddressQuery('')
         setAddressValidated(false)
+        setDireccionManual(false)
         setPaso(1)
       }
     } catch (error) {
       console.error('Error:', error)
-      toast.error('Hubo un error al registrarte. Intenta de nuevo.')
+      avisar('No pudimos conectarnos. Revisá tu conexión e intentá de nuevo.')
     } finally {
       setLoading(false)
     }
+  }
+
+  if (registrado) {
+    return (
+      <div className="text-center space-y-4 py-6">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#4E5A2B] text-white">
+          <Check className="h-7 w-7" />
+        </div>
+        <h3 className="text-2xl font-black uppercase text-[#1a1a1a]">¡Listo, ya estás anotado!</h3>
+        <p className="text-[#4E5A2B]">Te avisamos cuando empecemos a entregar en tu zona.</p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setRegistrado(false)}
+          className="border-2 border-[#1a1a1a] font-bold uppercase tracking-wide"
+        >
+          Anotar a otra persona
+        </Button>
+      </div>
+    )
   }
 
   return (
@@ -315,6 +361,12 @@ export function WaitlistForm() {
           </div>
         ))}
       </div>
+
+      {aviso && (
+        <p role="alert" className="rounded-md border-2 border-[#B1251A] bg-[#B1251A]/10 px-4 py-3 text-sm font-medium text-[#B1251A]">
+          {aviso}
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {paso === 1 && (
@@ -389,6 +441,7 @@ export function WaitlistForm() {
                     value={addressQuery}
                     onChange={(e) => {
                       setAddressQuery(e.target.value)
+                      setDireccionManual(false)
                       if (addressValidated) {
                         clearAddress()
                       }
@@ -420,13 +473,13 @@ export function WaitlistForm() {
                   </div>
                 )}
               </div>
-              {!addressValidated && addressQuery.length > 0 && (
+              {busquedaFallo && !addressValidated && (
                 <p className="text-xs font-medium text-[#B1251A]">
-                  Importante: hace click en una direccion de la lista para confirmarla
+                  No pudimos buscar direcciones en este momento. Escribila completa y tocá Siguiente.
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                Escribi al menos 4 caracteres y selecciona una opcion de la lista
+                Elegí tu dirección de la lista. Si no aparece, escribila completa (calle, número y barrio) y seguí igual.
               </p>
             </div>
 
