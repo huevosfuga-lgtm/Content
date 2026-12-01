@@ -107,8 +107,11 @@ export async function POST(request: Request) {
       : null
 
     // Send email notification
-    if (resend) try {
-      await resend.emails.send({
+    if (!resend) {
+      console.warn('RESEND_API_KEY no configurada: se guardó el registro pero no se manda el mail de aviso')
+    } else try {
+      // Resend no tira excepción si falla: devuelve el error, así que hay que revisarlo
+      const { error: mailError } = await resend.emails.send({
         from: 'Fuga Waitlist <onboarding@resend.dev>',
         to: 'huevos.fuga@gmail.com',
         subject: `Nueva suscripcion: ${data.nombre} - ${data.ciudad}`,
@@ -150,6 +153,9 @@ export async function POST(request: Request) {
           <p style="color: #999; font-size: 12px;">Registro realizado el ${new Date().toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })}</p>
         `,
       })
+      if (mailError) {
+        console.error('Resend no mandó el mail de aviso:', mailError)
+      }
     } catch (emailError) {
       console.error('Error sending email:', emailError)
       // Don't fail the request if email fails - data is already saved
